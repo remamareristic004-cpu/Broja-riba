@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="sr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#153c32">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Feeder brojač">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>Feeder brojač</title>
+<style>
+:root{color-scheme:dark;--bg:#0d1714;--panel:#172620;--panel2:#20352c;--green:#75d69a;--muted:#a8b8ae;--line:#31463b;--red:#ff8c80}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f3f7f4;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:env(safe-area-inset-top) 16px calc(24px + env(safe-area-inset-bottom));}
+main{max-width:520px;margin:0 auto}.top{display:flex;justify-content:space-between;align-items:center;padding:18px 2px 12px}.eyebrow{color:var(--green);font-size:12px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase}h1{font-size:24px;margin:4px 0 0}.status{font-size:12px;color:var(--muted);background:var(--panel);padding:8px 10px;border-radius:20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:18px;margin:12px 0}.timer{text-align:center;padding:22px 12px}.timer-label{color:var(--muted);font-size:13px}.clock{font-variant-numeric:tabular-nums;font-size:clamp(42px,13vw,62px);font-weight:800;letter-spacing:1px;margin:8px 0}.progress{height:8px;background:#304238;border-radius:9px;overflow:hidden;margin:14px 0 8px}.bar{height:100%;width:0;background:var(--green);transition:width .2s}.sub{color:var(--muted);font-size:12px}
+.total{text-align:center}.total .num{font-size:64px;line-height:1.05;font-weight:850;font-variant-numeric:tabular-nums}.total .caption{color:var(--muted);font-size:13px;margin-top:6px}
+.add{width:100%;border:0;border-radius:18px;background:var(--green);color:#102219;font-size:26px;font-weight:900;padding:23px 12px;margin:12px 0 8px;box-shadow:0 5px 0 #3f9861;touch-action:manipulation}.add:active{transform:translateY(2px);box-shadow:0 3px 0 #3f9861}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:10px}.btn{border:1px solid var(--line);background:var(--panel2);color:#f3f7f4;border-radius:13px;padding:14px 10px;font-size:14px;font-weight:700}.btn:disabled{opacity:.35}.btn.danger{color:var(--red)}
+.section-title{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.section-title h2{font-size:16px;margin:0}.hour-row{display:grid;grid-template-columns:65px 1fr 42px;gap:10px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}.hour-row:first-of-type{border-top:0}.hour-name{font-size:13px;color:var(--muted)}.mini-track{height:8px;background:#304238;border-radius:8px;overflow:hidden}.mini-bar{height:100%;background:var(--green);border-radius:8px}.hour-count{text-align:right;font-weight:800;font-variant-numeric:tabular-nums}
+.note{font-size:12px;color:var(--muted);line-height:1.5;margin:12px 2px}.small-actions{display:flex;gap:8px;flex-wrap:wrap}.small-actions .btn{flex:1}
+.toast{min-height:18px;text-align:center;color:var(--green);font-size:12px;margin:4px}
+@media(min-width:430px){body{padding-left:22px;padding-right:22px}}
+</style>
+</head>
+<body>
+<main>
+  <header class="top"><div><div class="eyebrow">Takmičarski feeder</div><h1>Feeder brojač</h1></div><div class="status" id="status">Spreman</div></header>
+  <section class="card timer">
+    <div class="timer-label">VREME TAKMIČENJA · LIMIT 5 SATI</div>
+    <div class="clock" id="clock">00:00:00</div>
+    <div class="progress"><div class="bar" id="progress"></div></div>
+    <div class="sub" id="timeleft">Preostalo: 05:00:00</div>
+  </section>
+  <section class="card total">
+    <div class="num" id="total">0</div><div class="caption">UKUPNO RIBA</div>
+    <button class="add" id="add">+1 RIBA</button>
+    <div class="toast" id="toast" aria-live="polite"></div>
+    <div class="controls">
+      <button class="btn" id="start">▶ START</button>
+      <button class="btn" id="pause" disabled>Ⅱ PAUZA</button>
+    </div>
+  </section>
+  <section class="card">
+    <div class="section-title"><h2>Ulov po satima</h2><span class="sub">automatski</span></div>
+    <div id="hours"></div>
+  </section>
+  <section class="small-actions">
+    <button class="btn" id="undo" disabled>↶ Poništi poslednju</button>
+    <button class="btn" id="export">⇩ Izvezi rezultat</button>
+    <button class="btn danger" id="reset">Novi meč / Reset</button>
+  </section>
+  <p class="note">Rezultat se čuva na ovom iPhone-u. Brojač radi bez interneta nakon prvog otvaranja aplikacije. Vreme se meri i ako zaključaš ekran ili izađeš iz aplikacije.</p>
+</main>
+<script>
+(() => {
+ const KEY='feeder-counter-v1', LIMIT=5*60*60*1000;
+ const $=id=>document.getElementById(id);
+ let state=load() || {elapsed:0,running:false,startedAt:null,events:[]};
+ function load(){try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}}
+ function save(){localStorage.setItem(KEY,JSON.stringify(state))}
+ function elapsed(){return state.elapsed+(state.running&&state.startedAt?Date.now()-state.startedAt:0)}
+ function fmt(ms){let s=Math.max(0,Math.floor(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60),sec=s%60;return [h,m,sec].map(x=>String(x).padStart(2,'0')).join(':')}
+ function counts(){let a=[0,0,0,0,0];for(const e of state.events){let i=Math.min(4,Math.floor(e.ms/3600000));a[i]++}return a}
+ function render(){
+   let ms=Math.min(LIMIT,elapsed()),done=ms>=LIMIT;
+   $('clock').textContent=fmt(ms);$('progress').style.width=(ms/LIMIT*100)+'%';
+   $('timeleft').textContent=done?'Takmičenje je završeno':('Preostalo: '+fmt(LIMIT-ms));
+   $('total').textContent=state.events.length;
+   $('status').textContent=done?'Završeno':state.running?'U toku':state.elapsed>0?'Pauzirano':'Spreman';
+   $('start').disabled=state.running||done;$('pause').disabled=!state.running;
+   $('start').textContent=state.elapsed>0?'▶ NASTAVI':'▶ START';
+   $('undo').disabled=state.events.length===0;
+   let c=counts(),max=Math.max(1,...c);
+   $('hours').innerHTML=c.map((n,i)=>`<div class="hour-row"><div class="hour-name">${i+1}. sat</div><div class="mini-track"><div class="mini-bar" style="width:${n/max*100}%"></div></div><div class="hour-count">${n}</div></div>`).join('');
+ }
+ function tick(){if(state.running&&elapsed()>=LIMIT){state.elapsed=LIMIT;state.running=false;state.startedAt=null;save()}render()}
+ $('start').addEventListener('click',()=>{if(elapsed()>=LIMIT)return;state.running=true;state.startedAt=Date.now();save();render()});
+ $('pause').addEventListener('click',()=>{state.elapsed=Math.min(LIMIT,elapsed());state.running=false;state.startedAt=null;save();render()});
+ $('add').addEventListener('click',()=>{if(!state.running){$('toast').textContent='Prvo pokreni takmičenje';return}let ms=Math.min(LIMIT,elapsed());state.events.push({ms,at:Date.now()});save();$('toast').textContent='Upisano +1';render();if(navigator.vibrate)navigator.vibrate(25)});
+ $('undo').addEventListener('click',()=>{state.events.pop();save();$('toast').textContent='Poslednji ulov je poništen';render()});
+ $('reset').addEventListener('click',()=>{if(!confirm('Obrisati trenutno takmičenje i sve unose?'))return;state={elapsed:0,running:false,startedAt:null,events:[]};save();$('toast').textContent='Spremno za novo takmičenje';render()});
+ $('export').addEventListener('click',()=>{let c=counts(),csv='Sat,Broj riba\\n'+c.map((n,i)=>`${i+1},${n}`).join('\\n')+`\\nUkupno,${state.events.length}`;let blob=new Blob(['\\ufeff'+csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='feeder-rezultat.csv';a.click();URL.revokeObjectURL(url)});
+ if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}))}
+ render();setInterval(tick,250);
+})();
+</script>
+</body></html>
